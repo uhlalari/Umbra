@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Umbra</string>
+    <string name="artifact_hat">Gorro Rúnico</string>
+    <string name="artifact_lantern">Lanterna Etérea</string>
+    <string name="artifact_mushroom">Cogumelo Bioluminescente</string>
+    <string name="artifact_scroll">Pergaminho Rúnico</string>
+    <string name="artifact_key">Chave de Cristal</string>
+    <string name="artifact_chest">Baú Selado</string>
+    <string name="sound_on">Desligar som</string>
+    <string name="sound_off">Ligar som</string>
+    <string name="light_normal">LUZ NORMAL</string>
+    <string name="light_uv">LUZ UV</string>
+    <string name="light_drained">LUZ DRENADA</string>
+    <string name="hint_approach">Aproxime a S Pen da tela</string>
+    <string name="victory_title">BAÚ RÚNICO ABERTO</string>
+    <string name="victory_subtitle">Jardim explorado</string>
+    <string name="victory_restart">Explorar de novo</string>
+    <string name="blocked_title">UMBRA // ACESSO NEGADO</string>
+    <string name="blocked_message">O ambiente ou a assinatura do app não passou na verificação de integridade.</string>
+</resources>
