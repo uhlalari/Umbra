@@ -6,8 +6,9 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import dev.uhlalari.umbra.core.hardware.StylusPoseTracker
 
-fun Modifier.stylusInput(onIntent: (GameIntent) -> Unit): Modifier = pointerInput(onIntent) {
+fun Modifier.stylusInput(pose: StylusPoseTracker, onIntent: (GameIntent) -> Unit): Modifier = pointerInput(pose, onIntent) {
     awaitPointerEventScope {
         while (true) {
             val event = awaitPointerEvent()
@@ -21,6 +22,8 @@ fun Modifier.stylusInput(onIntent: (GameIntent) -> Unit): Modifier = pointerInpu
                             y = change.position.y,
                             uvPressed = sideButton,
                             uptimeMillis = change.uptimeMillis,
+                            tilt = pose.tilt,
+                            orientation = pose.orientation,
                         ),
                     )
                 }

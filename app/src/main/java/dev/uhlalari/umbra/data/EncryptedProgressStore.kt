@@ -35,22 +35,32 @@ class EncryptedProgressStore(
     private fun encode(progress: Progress): String {
         val muted = if (progress.muted) "1" else "0"
         val collected = progress.collected.sorted().joinToString(",") { it.name }
-        return "$VERSION;$muted;$collected"
+        val best = progress.bestTimes.toSortedMap().entries.joinToString(",") { (level, ms) -> "$level:$ms" }
+        return "$VERSION;$muted;${progress.level};$collected;$best"
     }
 
     private fun decode(raw: String): Progress {
         val parts = raw.split(";")
-        require(parts.size == 3 && parts[0] == VERSION) { "Unknown save format" }
+        require(parts.size == 5 && parts[0] == VERSION) { "Unknown save format" }
         require(parts[1] == "0" || parts[1] == "1") { "Invalid mute flag" }
-        val collected = parts[2]
+        val level = parts[2].toInt()
+        require(level >= 0) { "Invalid level" }
+        val collected = parts[3]
             .split(",")
             .filter { it.isNotEmpty() }
             .map { ArtifactKind.valueOf(it) }
             .toSet()
-        return Progress(collected = collected, muted = parts[1] == "1")
+        val bestTimes = parts[4]
+            .split(",")
+            .filter { it.isNotEmpty() }
+            .associate { entry ->
+                val (savedLevel, millis) = entry.split(":").also { require(it.size == 2) { "Invalid record" } }
+                savedLevel.toInt() to millis.toLong().also { require(it > 0) { "Invalid time" } }
+            }
+        return Progress(collected = collected, muted = parts[1] == "1", level = level, bestTimes = bestTimes)
     }
 
     private companion object {
-        const val VERSION = "v1"
+        const val VERSION = "v2"
     }
 }

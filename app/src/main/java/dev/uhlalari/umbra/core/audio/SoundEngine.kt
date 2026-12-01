@@ -15,11 +15,9 @@ class SoundEngine {
 
     fun collected() = play(ToneGenerator.TONE_PROP_ACK, 150)
 
-    fun gnomeScared() = play(ToneGenerator.TONE_CDMA_ABBR_ALERT, 180)
-
-    fun locked() = play(ToneGenerator.TONE_PROP_PROMPT, 120)
-
     fun drained() = play(ToneGenerator.TONE_PROP_NACK, 220)
+
+    fun recovered() = play(ToneGenerator.TONE_PROP_ACK, 80)
 
     fun victory() = play(ToneGenerator.TONE_PROP_BEEP2, 400)
 

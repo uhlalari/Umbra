@@ -15,7 +15,15 @@ data class Viewport(val width: Float, val height: Float) {
     fun toNormalized(px: Point): Point = Point(px.x / width, px.y / height)
 }
 
-enum class ArtifactKind { HAT, LANTERN, MUSHROOM, SCROLL, KEY, CHEST }
+enum class ArtifactKind(val isGnome: Boolean = false) {
+    HAT,
+    LANTERN,
+    MUSHROOM,
+    SCROLL,
+    KEY,
+    GNOME_WISE(isGnome = true),
+    GNOME_CYBER(isGnome = true),
+}
 
 enum class Visibility { NORMAL, UV }
 
@@ -29,13 +37,11 @@ data class Artifact(
         !collected && (visibility == Visibility.NORMAL || uvActive)
 }
 
-enum class GnomeKind { WISE, CYBER }
-
-data class Gnome(val kind: GnomeKind, val position: Point)
-
 data class Progress(
     val collected: Set<ArtifactKind> = emptySet(),
     val muted: Boolean = false,
+    val level: Int = 0,
+    val bestTimes: Map<Int, Long> = emptyMap(),
 )
 
 interface ProgressStore {

@@ -4,7 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import dev.uhlalari.umbra.R
 import dev.uhlalari.umbra.domain.ArtifactKind
-import dev.uhlalari.umbra.domain.GnomeKind
 
 @get:DrawableRes
 val ArtifactKind.drawableRes: Int
@@ -14,7 +13,8 @@ val ArtifactKind.drawableRes: Int
         ArtifactKind.MUSHROOM -> R.drawable.item_mushroom
         ArtifactKind.SCROLL -> R.drawable.item_scroll
         ArtifactKind.KEY -> R.drawable.item_key
-        ArtifactKind.CHEST -> R.drawable.item_chest
+        ArtifactKind.GNOME_WISE -> R.drawable.gnome_wise
+        ArtifactKind.GNOME_CYBER -> R.drawable.gnome_cyber
     }
 
 @get:StringRes
@@ -25,12 +25,7 @@ val ArtifactKind.labelRes: Int
         ArtifactKind.MUSHROOM -> R.string.artifact_mushroom
         ArtifactKind.SCROLL -> R.string.artifact_scroll
         ArtifactKind.KEY -> R.string.artifact_key
-        ArtifactKind.CHEST -> R.string.artifact_chest
+        ArtifactKind.GNOME_WISE -> R.string.artifact_gnome_wise
+        ArtifactKind.GNOME_CYBER -> R.string.artifact_gnome_cyber
     }
 
-@get:DrawableRes
-val GnomeKind.drawableRes: Int
-    get() = when (this) {
-        GnomeKind.WISE -> R.drawable.gnome_wise
-        GnomeKind.CYBER -> R.drawable.gnome_cyber
-    }

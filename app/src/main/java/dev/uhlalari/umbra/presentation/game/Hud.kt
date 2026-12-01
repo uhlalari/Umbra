@@ -42,12 +42,12 @@ fun Hud(state: GameState, onToggleSound: () -> Unit, modifier: Modifier = Modifi
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             state.artifacts.forEach { artifact ->
                 Image(
                     painter = painterResource(artifact.kind.drawableRes),
                     contentDescription = stringResource(artifact.kind.labelRes),
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(28.dp),
                     alpha = if (artifact.collected) 1f else 0.3f,
                     colorFilter = if (artifact.collected) {
                         null

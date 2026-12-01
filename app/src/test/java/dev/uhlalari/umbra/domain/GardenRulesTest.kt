@@ -1,10 +1,11 @@
 package dev.uhlalari.umbra.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 class GardenRulesTest {
 
@@ -32,38 +33,41 @@ class GardenRulesTest {
 
     @Test
     fun `collected artifact is not focused`() {
-        val collected = GardenLevel.artifacts(setOf(ArtifactKind.HAT))
+        val collected = GardenLevel.artifacts(collected = setOf(ArtifactKind.HAT))
         assertNull(GardenRules.focusedArtifact(collected, at(ArtifactKind.HAT), viewport, false))
     }
 
     @Test
     fun `proximity is one on top of gnome and zero far away`() {
-        val gnomes = GardenLevel.gnomes()
-        val wise = viewport.toPx(gnomes.first { it.kind == GnomeKind.WISE }.position)
-        assertEquals(1f, GardenRules.gnomeProximity(gnomes, wise, viewport), 0.001f)
-        assertEquals(0f, GardenRules.gnomeProximity(gnomes, Point(0f, 2000f), viewport), 0.001f)
+        val wise = at(ArtifactKind.GNOME_WISE)
+        assertEquals(1f, GardenRules.gnomeProximity(artifacts, wise, viewport), 0.001f)
+        assertEquals(0f, GardenRules.gnomeProximity(artifacts, Point(0f, 2000f), viewport), 0.001f)
         assertEquals(0f, GardenRules.gnomeProximity(emptyList(), wise, viewport), 0.001f)
     }
 
     @Test
-    fun `lit gnome only inside lit radius`() {
-        val gnomes = GardenLevel.gnomes()
-        val cyber = viewport.toPx(gnomes.first { it.kind == GnomeKind.CYBER }.position)
-        assertEquals(GnomeKind.CYBER, GardenRules.litGnome(gnomes, cyber, viewport)?.kind)
-        assertNull(GardenRules.litGnome(gnomes, Point(cyber.x + 200f, cyber.y), viewport))
+    fun `found gnomes stop the heartbeat`() {
+        val found = GardenLevel.artifacts(collected = setOf(ArtifactKind.GNOME_WISE, ArtifactKind.GNOME_CYBER))
+        assertEquals(0f, GardenRules.gnomeProximity(found, at(ArtifactKind.GNOME_WISE), viewport), 0.001f)
     }
 
     @Test
-    fun `chest stays locked without key`() {
-        assertEquals(CollectResult.ChestLocked, GardenRules.collect(artifacts, ArtifactKind.CHEST))
+    fun `items do not trigger heartbeat`() {
+        val itemsOnly = artifacts.filterNot { it.kind.isGnome }
+        assertEquals(0f, GardenRules.gnomeProximity(itemsOnly, at(ArtifactKind.HAT), viewport), 0.001f)
     }
 
     @Test
-    fun `chest opens with key`() {
-        val withKey = GardenLevel.artifacts(setOf(ArtifactKind.KEY))
-        val result = GardenRules.collect(withKey, ArtifactKind.CHEST)
-        assertTrue(result is CollectResult.ChestOpened)
-        assertTrue((result as CollectResult.ChestOpened).artifacts.first { it.kind == ArtifactKind.CHEST }.collected)
+    fun `gnome can be focused`() {
+        assertEquals(ArtifactKind.GNOME_CYBER, GardenRules.focusedArtifact(artifacts, at(ArtifactKind.GNOME_CYBER), viewport, false))
+    }
+
+    @Test
+    fun `last artifact clears level`() {
+        val almost = GardenLevel.artifacts(collected = ArtifactKind.entries.toSet() - ArtifactKind.KEY)
+        val result = GardenRules.collect(almost, ArtifactKind.KEY)
+        assertTrue(result is CollectResult.LevelCleared)
+        assertTrue(result.artifacts.all { it.collected })
     }
 
     @Test
@@ -73,34 +77,81 @@ class GardenRulesTest {
     }
 
     @Test
-    fun `flee spot stays in garden and away from light`() {
-        val random = Random(42)
-        val avoid = Point(0.5f, 0.5f)
-        repeat(200) {
-            val spot = GardenRules.fleeSpot(random, avoid)
-            assertTrue(spot.x in 0.12f..0.88f && spot.y in 0.22f..0.85f)
-            assertTrue(spot.distanceTo(avoid) >= 0.3f)
-        }
+    fun `uv hint only near hidden uv artifact`() {
+        val mushroom = at(ArtifactKind.MUSHROOM)
+        assertTrue(GardenRules.hiddenUvNearby(artifacts, mushroom, viewport))
+        assertFalse(GardenRules.hiddenUvNearby(artifacts, Point(0f, 0f), viewport))
+        val collected = GardenLevel.artifacts(collected = setOf(ArtifactKind.MUSHROOM, ArtifactKind.SCROLL))
+        assertFalse(GardenRules.hiddenUvNearby(collected, mushroom, viewport))
     }
 
     @Test
-    fun `flee falls back to mirrored spot`() {
-        val alwaysSameSpot = object : Random() {
-            override fun nextBits(bitCount: Int) = 0
-            override fun nextFloat() = 0.5f
-        }
-        val avoid = Point(0.5f, 0.535f)
-        val spot = GardenRules.fleeSpot(alwaysSameSpot, avoid)
-        assertEquals(0.5f, spot.x, 0.001f)
-        assertEquals(0.465f, spot.y, 0.001f)
+    fun `beam radius reacts to uv and boost`() {
+        assertEquals(34f, GardenRules.beamRadius(100f, uvActive = false, boosted = false), 0.01f)
+        assertEquals(28f, GardenRules.beamRadius(100f, uvActive = true, boosted = false), 0.01f)
+        assertEquals(42.5f, GardenRules.beamRadius(100f, uvActive = false, boosted = true), 0.01f)
     }
 
     @Test
-    fun `beam radius reacts to uv boost and drain`() {
-        assertEquals(34f, GardenRules.beamRadius(100f, uvActive = false, boosted = false, drained = false), 0.01f)
-        assertEquals(28f, GardenRules.beamRadius(100f, uvActive = true, boosted = false, drained = false), 0.01f)
-        assertEquals(42.5f, GardenRules.beamRadius(100f, uvActive = false, boosted = true, drained = false), 0.01f)
-        assertEquals(18.7f, GardenRules.beamRadius(100f, uvActive = false, boosted = false, drained = true), 0.01f)
+    fun `upright stylus keeps round beam on tip`() {
+        val beam = GardenRules.beamShape(Point(100f, 100f), radius = 50f, tilt = 0f, orientation = 1f)
+        assertEquals(Point(100f, 100f), beam.center)
+        assertEquals(50f, beam.radiusAlong, 0.001f)
+        assertEquals(50f, beam.radiusAcross, 0.001f)
+    }
+
+    @Test
+    fun `tilted stylus stretches beam toward orientation`() {
+        val flat = (Math.PI / 2).toFloat()
+        val up = GardenRules.beamShape(Point(100f, 100f), radius = 50f, tilt = flat, orientation = 0f)
+        assertEquals(100f, up.center.x, 0.001f)
+        assertEquals(55f, up.center.y, 0.001f)
+        assertEquals(120f, up.radiusAlong, 0.001f)
+        assertEquals(72.5f, up.radiusAcross, 0.001f)
+        assertEquals(0f, up.rotationDegrees, 0.001f)
+
+        val right = GardenRules.beamShape(Point(100f, 100f), radius = 50f, tilt = flat, orientation = flat)
+        assertEquals(145f, right.center.x, 0.001f)
+        assertEquals(100f, right.center.y, 0.001f)
+        assertEquals(90f, right.rotationDegrees, 0.001f)
+    }
+
+    @Test
+    fun `tilt beyond flat is clamped`() {
+        val beam = GardenRules.beamShape(Point(0f, 0f), radius = 50f, tilt = 10f, orientation = 0f)
+        assertEquals(120f, beam.radiusAlong, 0.001f)
+    }
+
+    @Test
+    fun `battery drains faster with uv`() {
+        assertEquals(0.9f, GardenRules.drainBattery(1f, 0.1f, uvActive = false, elapsedMs = 1_000L), 0.0001f)
+        assertEquals(0.8f, GardenRules.drainBattery(1f, 0.1f, uvActive = true, elapsedMs = 1_000L), 0.0001f)
+        assertEquals(0f, GardenRules.drainBattery(0.05f, 0.1f, uvActive = true, elapsedMs = 1_000L), 0.0001f)
+    }
+
+    @Test
+    fun `battery recharges up to full`() {
+        assertEquals(0.12f, GardenRules.rechargeBattery(0f, 1_000L), 0.0001f)
+        assertEquals(1f, GardenRules.rechargeBattery(0.95f, 1_000L), 0.0001f)
+    }
+
+    @Test
+    fun `levels cycle and get harder`() {
+        assertEquals(3, GardenLevel.count)
+        assertEquals(1, GardenLevel.next(0))
+        assertEquals(0, GardenLevel.next(GardenLevel.count - 1))
+        assertTrue(GardenLevel.batteryDrainPerSecond(2) > GardenLevel.batteryDrainPerSecond(0))
+        assertNotEquals(GardenLevel.artifacts(0), GardenLevel.artifacts(1))
+        assertEquals(GardenLevel.artifacts(2), GardenLevel.artifacts(99))
+    }
+
+    @Test
+    fun `every level hides all artifacts and gnomes`() {
+        repeat(GardenLevel.count) { level ->
+            assertEquals(ArtifactKind.entries.toSet(), GardenLevel.artifacts(level).map { it.kind }.toSet())
+            val uv = GardenLevel.artifacts(level).filter { it.visibility == Visibility.UV }.map { it.kind }
+            assertEquals(setOf(ArtifactKind.MUSHROOM, ArtifactKind.SCROLL), uv.toSet())
+        }
     }
 
     @Test
@@ -111,8 +162,8 @@ class GardenRulesTest {
     }
 
     @Test
-    fun `level restores collected except chest`() {
-        val restored = GardenLevel.artifacts(setOf(ArtifactKind.HAT, ArtifactKind.CHEST))
+    fun `level restores collected artifacts`() {
+        val restored = GardenLevel.artifacts(collected = setOf(ArtifactKind.HAT))
         assertEquals(listOf(ArtifactKind.HAT), restored.filter { it.collected }.map { it.kind })
     }
 }

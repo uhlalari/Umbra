@@ -14,4 +14,7 @@ object UmbraColors {
     val CyanAura = Color(0xAA00FFCC)
     val VioletAura = Color(0xAA8A2BE2)
     val UvTint = Color(0x448A2BE2)
+    val Amber = Color(0xFFFFB347)
+    val LanternCore = Color(0x66FFD27A)
+    val LanternEdge = Color(0x22FF9A3C)
 }

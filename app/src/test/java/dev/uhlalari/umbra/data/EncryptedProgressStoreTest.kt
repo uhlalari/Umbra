@@ -34,7 +34,12 @@ class EncryptedProgressStoreTest {
 
     @Test
     fun `save and load round trip`() {
-        val progress = Progress(setOf(ArtifactKind.KEY, ArtifactKind.HAT), muted = true)
+        val progress = Progress(
+            collected = setOf(ArtifactKind.KEY, ArtifactKind.HAT),
+            muted = true,
+            level = 2,
+            bestTimes = mapOf(0 to 42_000L, 1 to 65_500L),
+        )
         store().save(progress)
         assertEquals(progress, store().load())
     }
@@ -65,7 +70,7 @@ class EncryptedProgressStoreTest {
     @Test
     fun `unknown format resets`() {
         val file = folder.root.resolve("save.bin")
-        file.writeBytes(cipher.encrypt("v9;1;KEY".toByteArray()))
+        file.writeBytes(cipher.encrypt("v1;1;KEY".toByteArray()))
         assertEquals(Progress(), store().load())
         assertFalse(file.exists())
     }
@@ -73,15 +78,24 @@ class EncryptedProgressStoreTest {
     @Test
     fun `unknown artifact resets`() {
         val file = folder.root.resolve("save.bin")
-        file.writeBytes(cipher.encrypt("v1;0;DRAGON".toByteArray()))
+        file.writeBytes(cipher.encrypt("v2;0;0;DRAGON;".toByteArray()))
         assertEquals(Progress(), store().load())
     }
 
     @Test
     fun `invalid mute flag resets`() {
         val file = folder.root.resolve("save.bin")
-        file.writeBytes(cipher.encrypt("v1;2;".toByteArray()))
+        file.writeBytes(cipher.encrypt("v2;2;0;;".toByteArray()))
         assertEquals(Progress(), store().load())
+    }
+
+    @Test
+    fun `invalid level or record resets`() {
+        val file = folder.root.resolve("save.bin")
+        listOf("v2;0;-1;;", "v2;0;0;;0:0", "v2;0;0;;0", "v2;0;x;;").forEach { raw ->
+            file.writeBytes(cipher.encrypt(raw.toByteArray()))
+            assertEquals(Progress(), store().load())
+        }
     }
 
     @Test

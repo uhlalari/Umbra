@@ -2,6 +2,8 @@ package dev.uhlalari.umbra
 
 import android.content.Context
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,10 +12,13 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.uhlalari.umbra.core.audio.AmbientMusic
 import dev.uhlalari.umbra.core.audio.SoundEngine
 import dev.uhlalari.umbra.core.hardware.Haptics
+import dev.uhlalari.umbra.core.hardware.StylusPoseTracker
 import dev.uhlalari.umbra.core.security.IntegrityGuard
 import dev.uhlalari.umbra.core.security.IntegrityPolicy
 import dev.uhlalari.umbra.core.security.KeystorePayloadCipher
@@ -23,12 +28,13 @@ import dev.uhlalari.umbra.presentation.game.GameScreen
 import dev.uhlalari.umbra.presentation.game.GameViewModel
 import kotlinx.coroutines.Dispatchers
 import java.io.File
-import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: GameViewModel by viewModels { gameViewModelFactory(applicationContext) }
     private val sound = SoundEngine()
+    private val music = AmbientMusic(lifecycleScope)
+    private val pose = StylusPoseTracker()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,15 +53,21 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             if (trusted) {
-                GameScreen(viewModel = viewModel, haptics = haptics, sound = sound)
+                GameScreen(viewModel = viewModel, haptics = haptics, sound = sound, music = music, pose = pose)
             } else {
                 BlockedScreen()
             }
         }
     }
 
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        pose.update(event)
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun onDestroy() {
         sound.release()
+        music.release()
         super.onDestroy()
     }
 
@@ -71,8 +83,8 @@ class MainActivity : ComponentActivity() {
             initializer {
                 GameViewModel(
                     store = EncryptedProgressStore(File(context.filesDir, "umbra.progress"), KeystorePayloadCipher()),
-                    random = Random.Default,
                     ioDispatcher = Dispatchers.IO,
+                    clock = SystemClock::elapsedRealtime,
                 )
             }
         }
