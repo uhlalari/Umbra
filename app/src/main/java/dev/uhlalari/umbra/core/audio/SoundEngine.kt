@@ -32,6 +32,8 @@ class SoundEngine(scope: CoroutineScope) {
         tracks = rendered.mapNotNull { (sfx, pcm) -> runCatching { sfx to createTrack(pcm) }.getOrNull() }.toMap()
     }
 
+    fun uvToggle() = tone(ToneGenerator.TONE_PROP_BEEP, 40)
+
     fun radarPing() = tone(ToneGenerator.TONE_SUP_PIP, 35)
 
     fun waveStarted() = tone(ToneGenerator.TONE_PROP_BEEP2, 180)

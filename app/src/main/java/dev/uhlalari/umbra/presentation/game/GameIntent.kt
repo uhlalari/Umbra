@@ -13,7 +13,12 @@ sealed interface GameIntent {
         val uptimeMillis: Long,
         val sideButton: Boolean = false,
     ) : GameIntent
-    data class StylusDrag(val x: Float, val y: Float, val sideButton: Boolean = false) : GameIntent
+    data class StylusDrag(
+        val x: Float,
+        val y: Float,
+        val uptimeMillis: Long = 0L,
+        val sideButton: Boolean = false,
+    ) : GameIntent
     data class StylusHover(
         val x: Float,
         val y: Float,

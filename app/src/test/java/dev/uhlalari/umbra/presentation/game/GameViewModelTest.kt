@@ -165,17 +165,61 @@ class GameViewModelTest {
     }
 
     @Test
-    fun `side button press triggers overload once`() = runTest(dispatcher) {
+    fun `double side press triggers overload once`() = runTest(dispatcher) {
         val viewModel = viewModel()
         val events = events(viewModel)
         viewModel.start(200f, 500f)
         viewModel.onIntent(GameIntent.StylusDrag(800f, 500f))
         viewModel.onIntent(GameIntent.StylusUp)
-        viewModel.hover(500f, 800f, side = true)
-        viewModel.hover(500f, 810f, side = true)
+        viewModel.hover(500f, 800f, time = 2_000L, side = true)
+        viewModel.hover(500f, 810f, time = 2_050L, side = true)
+        assertTrue(events.none { it == GameEvent.Overload })
+        viewModel.hover(500f, 810f, time = 2_100L, side = false)
+        viewModel.hover(500f, 810f, time = 2_200L, side = true)
         assertEquals(1, events.count { it == GameEvent.Overload })
         assertTrue(viewModel.state.value.world!!.filaments.isEmpty())
         viewModel.stop()
+    }
+
+    @Test
+    fun `slow second press does not overload`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        val events = events(viewModel)
+        viewModel.start(200f, 500f)
+        viewModel.onIntent(GameIntent.StylusDrag(800f, 500f))
+        viewModel.onIntent(GameIntent.StylusUp)
+        viewModel.hover(500f, 800f, time = 2_000L, side = true)
+        viewModel.hover(500f, 800f, time = 2_100L, side = false)
+        viewModel.hover(500f, 800f, time = 3_000L, side = true)
+        assertTrue(events.none { it == GameEvent.Overload })
+        viewModel.stop()
+    }
+
+    @Test
+    fun `holding the side button turns uv on and releasing turns it off`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        val events = events(viewModel)
+        viewModel.hover(500f, 800f, side = true)
+        assertTrue(viewModel.state.value.world!!.uvActive)
+        assertEquals(listOf<GameEvent>(GameEvent.UvToggled), events)
+        viewModel.hover(500f, 800f, side = false)
+        assertFalse(viewModel.state.value.world!!.uvActive)
+        viewModel.hover(500f, 800f, side = true)
+        viewModel.onIntent(GameIntent.StylusExit)
+        assertFalse(viewModel.state.value.world!!.uvActive)
+    }
+
+    @Test
+    fun `uv while drawing lets the stroke cut phantoms`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.hover(300f, 500f)
+        viewModel.onIntent(GameIntent.StylusDown(300f, 500f, 1_050L, sideButton = true))
+        assertTrue(viewModel.state.value.world!!.uvActive)
+        viewModel.placeEnemies(Enemy(1, EnemyKind.PHANTOM, Point(0.5f, 0.5f)))
+        viewModel.onIntent(GameIntent.StylusDrag(700f, 500f, 1_100L, sideButton = true))
+        assertTrue(viewModel.state.value.world!!.enemies.isEmpty())
+        viewModel.onIntent(GameIntent.Pause)
+        assertFalse(viewModel.state.value.world!!.uvActive)
     }
 
     @Test

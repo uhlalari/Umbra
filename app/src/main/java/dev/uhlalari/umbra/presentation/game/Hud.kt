@@ -68,7 +68,23 @@ fun Hud(state: GameState, onToggleSound: () -> Unit, modifier: Modifier = Modifi
                 style = TextStyle(color = UmbraColors.Slate, fontSize = 10.sp),
             )
         }
-        SoundToggle(muted = state.muted, onClick = onToggleSound)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                BasicText(
+                    text = (world?.kills ?: 0).toString(),
+                    style = TextStyle(color = UmbraColors.CrawlerViolet, fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                )
+                BasicText(
+                    text = stringResource(if (world?.uvActive == true) R.string.hud_uv else R.string.hud_kills),
+                    style = TextStyle(
+                        color = if (world?.uvActive == true) UmbraColors.Phantom else UmbraColors.Slate,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            }
+            SoundToggle(muted = state.muted, onClick = onToggleSound)
+        }
     }
 }
 

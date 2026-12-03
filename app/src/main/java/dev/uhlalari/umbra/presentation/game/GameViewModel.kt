@@ -40,6 +40,7 @@ class GameViewModel(
     private var lastHoverUptime: Long? = null
     private var lastHoverPx: Point? = null
     private var sideButtonDown = false
+    private var lastSidePressUptime: Long? = null
     private var loop: Job? = null
 
     init {
@@ -96,11 +97,19 @@ class GameViewModel(
                 world = it.world?.let { w -> if (w.drawing) AbyssRules.endStroke(w) else w },
             )
         }
-        handleSideButton(intent.sideButton)
+        handleSideButton(intent.sideButton, intent.uptimeMillis)
     }
 
     private fun onStylusExit() {
-        _state.update { it.copy(hover = null, shieldAngle = null, pen = if (it.drawing) it.pen else null) }
+        sideButtonDown = false
+        _state.update {
+            it.copy(
+                hover = null,
+                shieldAngle = null,
+                pen = if (it.drawing) it.pen else null,
+                world = it.world?.let { w -> AbyssRules.setUv(w, false) },
+            )
+        }
     }
 
     private fun onStylusDown(intent: GameIntent.StylusDown) {
@@ -114,7 +123,7 @@ class GameViewModel(
         _state.update {
             it.copy(
                 phase = Phase.PLAYING,
-                world = AbyssRules.beginStroke(world, point),
+                world = AbyssRules.setUv(AbyssRules.beginStroke(world, point), intent.sideButton),
                 pen = point,
                 hover = null,
                 shieldAngle = null,
@@ -132,17 +141,27 @@ class GameViewModel(
         val outcome = AbyssRules.extendStroke(world, point)
         _state.update { it.copy(world = outcome.world, pen = point) }
         dispatch(outcome.events)
-        handleSideButton(intent.sideButton)
+        handleSideButton(intent.sideButton, intent.uptimeMillis)
     }
 
     private fun onStylusUp() {
         _state.update { it.copy(world = it.world?.let(AbyssRules::endStroke)) }
     }
 
-    private fun handleSideButton(pressed: Boolean) {
+    private fun handleSideButton(pressed: Boolean, uptimeMillis: Long) {
         val pressedNow = pressed && !sideButtonDown
+        val changed = pressed != sideButtonDown
         sideButtonDown = pressed
+        if (changed) {
+            _state.update { it.copy(world = it.world?.let { w -> AbyssRules.setUv(w, pressed) }) }
+            send(GameEvent.UvToggled)
+        }
         if (!pressedNow) return
+        val previousPress = lastSidePressUptime
+        lastSidePressUptime = uptimeMillis
+        val doublePress = previousPress != null && uptimeMillis - previousPress in 0..DOUBLE_PRESS_MS
+        if (!doublePress) return
+        lastSidePressUptime = null
         val current = _state.value
         val world = current.world ?: return
         if (!current.playing) return
@@ -213,7 +232,10 @@ class GameViewModel(
 
     private fun pause() {
         loop?.cancel()
-        _state.update { it.copy(paused = true, world = it.world?.let(AbyssRules::endStroke)) }
+        sideButtonDown = false
+        _state.update {
+            it.copy(paused = true, world = it.world?.let { w -> AbyssRules.setUv(AbyssRules.endStroke(w), false) })
+        }
     }
 
     private fun resume() {
@@ -226,6 +248,7 @@ class GameViewModel(
         lastHoverUptime = null
         lastHoverPx = null
         sideButtonDown = false
+        lastSidePressUptime = null
         _state.update {
             GameState(
                 records = it.records,
@@ -253,5 +276,6 @@ class GameViewModel(
 
     private companion object {
         const val HOVER_REACH = 0.1f
+        const val DOUBLE_PRESS_MS = 400L
     }
 }

@@ -38,7 +38,7 @@ fun ReadyOverlay(records: Records, modifier: Modifier = Modifier) {
             text = stringResource(R.string.ready_subtitle),
             style = TextStyle(color = UmbraColors.CrawlerViolet, fontSize = 16.sp, fontWeight = FontWeight.Bold),
         )
-        listOf(R.string.ready_start, R.string.ready_cut, R.string.ready_cage, R.string.ready_shield, R.string.ready_overload)
+        listOf(R.string.ready_start, R.string.ready_cut, R.string.ready_cage, R.string.ready_shield, R.string.ready_uv, R.string.ready_overload)
             .forEach { line ->
                 BasicText(
                     text = stringResource(line),

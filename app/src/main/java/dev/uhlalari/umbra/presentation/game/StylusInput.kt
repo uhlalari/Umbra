@@ -18,7 +18,7 @@ fun Modifier.stylusInput(pose: StylusPoseTracker, onIntent: (GameIntent) -> Unit
             val y = change.position.y
             when (event.type) {
                 PointerEventType.Enter, PointerEventType.Move -> if (change.pressed) {
-                    onIntent(GameIntent.StylusDrag(x, y, sideButton))
+                    onIntent(GameIntent.StylusDrag(x, y, change.uptimeMillis, sideButton))
                     change.consume()
                 } else {
                     onIntent(

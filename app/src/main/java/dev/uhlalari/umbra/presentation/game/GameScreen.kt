@@ -69,6 +69,7 @@ private fun GameContent(state: GameState, pose: StylusPoseTracker, onIntent: (Ga
             .fillMaxSize()
             .background(UmbraColors.Void),
     ) {
+        GardenBackdrop(state, Modifier.fillMaxSize())
         AbyssCanvas(state, Modifier.fillMaxSize())
         Box(
             Modifier
@@ -139,6 +140,7 @@ private fun playFeedback(event: GameEvent, haptics: Haptics, sound: SoundEngine,
         GameEvent.Cut -> haptics.cut()
         GameEvent.Overload -> haptics.explosion()
         GameEvent.Reflected -> haptics.tick()
+        GameEvent.UvToggled -> haptics.tick()
         is GameEvent.CageClosed -> haptics.cage()
         is GameEvent.GameOver -> haptics.explosion()
         is GameEvent.WaveStarted -> haptics.tick()
@@ -149,6 +151,7 @@ private fun playFeedback(event: GameEvent, haptics: Haptics, sound: SoundEngine,
         GameEvent.Cut -> sound.cut()
         GameEvent.Overload -> sound.explosion()
         GameEvent.Reflected -> sound.reflect()
+        GameEvent.UvToggled -> sound.uvToggle()
         is GameEvent.CageClosed -> {
             sound.cage()
             if (event.kills > 0) sound.explosion()
