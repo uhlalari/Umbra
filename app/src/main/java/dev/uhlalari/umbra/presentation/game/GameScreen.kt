@@ -3,6 +3,8 @@ package dev.uhlalari.umbra.presentation.game
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,6 +16,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,7 +77,13 @@ private fun GameContent(state: GameState, pose: StylusPoseTracker, onIntent: (Ga
                 .stylusInput(pose, onIntent),
         )
         if (state.phase == Phase.READY) {
-            ReadyOverlay(state.records, Modifier.align(Alignment.Center))
+            ReadyOverlay(
+                state.records,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 72.dp),
+            )
         }
         if (state.paused && state.phase == Phase.PLAYING) {
             BasicText(
