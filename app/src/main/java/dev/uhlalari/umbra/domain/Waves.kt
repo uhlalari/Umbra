@@ -11,6 +11,7 @@ object Waves {
             repeat(3 + 2 * number) { add(EnemyKind.CRAWLER) }
             if (number >= 2) repeat(number / 2) { add(EnemyKind.ARMORED) }
             if (number >= 3) repeat((number - 1) / 2) { add(EnemyKind.SHOOTER) }
+            if (number >= 3) repeat((number - 1) / 2) { add(EnemyKind.PHANTOM) }
             if (number >= 5) repeat((number - 3) / 2) { add(EnemyKind.CRYSTAL) }
         }
     }
@@ -19,16 +20,19 @@ object Waves {
 
     fun speedMultiplier(number: Int): Float = 1f + 0.07f * (number - 1).coerceAtLeast(0)
 
+    const val CORNER_SPREAD = 0.08f
+
     fun spawnPoint(arena: Arena, random: Random): Point {
-        val perimeter = 2f * (arena.width + arena.height)
-        var position = random.nextFloat() * perimeter
-        if (position < arena.width) return Point(position, 0f)
-        position -= arena.width
-        if (position < arena.height) return Point(arena.width, position)
-        position -= arena.height
-        if (position < arena.width) return Point(arena.width - position, arena.height)
-        position -= arena.width
-        return Point(0f, arena.height - position)
+        val along = random.nextFloat() * CORNER_SPREAD
+        val horizontal = random.nextBoolean()
+        val x = if (horizontal) along else 0f
+        val y = if (horizontal) 0f else along
+        return when (random.nextInt(4)) {
+            0 -> Point(x, y)
+            1 -> Point(arena.width - x, y)
+            2 -> Point(arena.width - x, arena.height - y)
+            else -> Point(x, arena.height - y)
+        }
     }
 
     fun start(number: Int, random: Random): WaveState = WaveState(

@@ -334,4 +334,73 @@ class AbyssRulesTest {
         assertFalse(AbyssRules.beginStroke(over, Point(0.1f, 0.1f)).drawing)
         assertNull(AbyssRules.extendStroke(over, Point(0.2f, 0.2f)).events.firstOrNull())
     }
+
+    private fun circle(center: Point, radius: Float, steps: Int, sweep: Double): Array<Point> =
+        Array(steps + 1) { index ->
+            val angle = sweep * index / steps
+            Point(center.x + radius * kotlin.math.cos(angle).toFloat(), center.y + radius * kotlin.math.sin(angle).toFloat())
+        }
+
+    @Test
+    fun `circle that returns near its start closes a cage`() {
+        val target = enemy(EnemyKind.ARMORED, Point(0.5f, 0.5f))
+        val outcome = draw(world(target), *circle(Point(0.5f, 0.5f), 0.2f, steps = 24, sweep = 2 * PI * 0.97))
+        assertEquals(1, outcome.events.filterIsInstance<AbyssEvent.CageClosed>().single().kills)
+        assertTrue(outcome.world.enemies.isEmpty())
+    }
+
+    @Test
+    fun `open arc does not close a cage`() {
+        val outcome = draw(world(), *circle(Point(0.5f, 0.5f), 0.2f, steps = 12, sweep = PI))
+        assertTrue(outcome.events.none { it is AbyssEvent.CageClosed })
+    }
+
+    @Test
+    fun `phantoms are hidden and uncuttable without uv`() {
+        val phantom = enemy(EnemyKind.PHANTOM, Point(0.5f, 0.3f))
+        val dark = world(phantom)
+        assertFalse(AbyssRules.isRevealed(dark, phantom.position, lantern = phantom.position, phantom = true))
+        val missed = draw(dark, Point(0.3f, 0.3f), Point(0.7f, 0.3f))
+        assertEquals(1, missed.world.enemies.size)
+
+        val lit = AbyssRules.setUv(world(phantom), on = true)
+        assertTrue(AbyssRules.isRevealed(lit, phantom.position, lantern = null, phantom = true))
+        val hit = draw(lit, Point(0.3f, 0.3f), Point(0.7f, 0.3f))
+        assertTrue(hit.world.enemies.isEmpty())
+    }
+
+    @Test
+    fun `uv reveals every shadow in the dark`() {
+        val far = Point(0.05f, 0.05f)
+        assertFalse(AbyssRules.isRevealed(world(), far, lantern = null))
+        assertTrue(AbyssRules.isRevealed(AbyssRules.setUv(world(), true), far, lantern = null))
+    }
+
+    @Test
+    fun `uv drains energy and switches off when empty`() {
+        val lit = AbyssRules.setUv(world(energy = 0.2f), on = true)
+        val after = AbyssRules.tick(lit, 500L, null, random).world
+        assertEquals(0.2f - AbyssRules.UV_DRAIN_PER_SECOND * 0.5f, after.energy, 1e-4f)
+        assertTrue(after.uvActive)
+        val drained = AbyssRules.tick(after, 1_000L, null, random).world
+        assertEquals(0f, drained.energy, 0f)
+        assertFalse(drained.uvActive)
+        assertFalse(AbyssRules.setUv(drained, on = true).uvActive)
+    }
+
+    @Test
+    fun `spawning opens a portal at the corner`() {
+        val wave = WaveState(number = 1, pending = listOf(EnemyKind.CRAWLER), spawnCooldownMs = 0L, breakMs = 0L)
+        val after = AbyssRules.tick(AbyssWorld(arena = arena, wave = wave), 1L, null, random).world
+        val portal = after.bursts.single { it.kind == BurstKind.PORTAL }
+        assertEquals(after.enemies.single().position.x, portal.center.x, 0.01f)
+        assertEquals(AbyssRules.PORTAL_LIFETIME_MS, AbyssRules.burstLifetimeMs(BurstKind.PORTAL))
+    }
+
+    @Test
+    fun `cage burst carries the combo`() {
+        val start = world(enemy(EnemyKind.CRAWLER, Point(0.5f, 0.3f)))
+        val outcome = draw(start, Point(0.3f, 0.1f), Point(0.7f, 0.1f), Point(0.7f, 0.5f), Point(0.38f, 0.5f), Point(0.38f, 0.05f))
+        assertEquals(1, outcome.world.bursts.single { it.kind == BurstKind.CAGE }.value)
+    }
 }

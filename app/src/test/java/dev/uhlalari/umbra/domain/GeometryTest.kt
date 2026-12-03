@@ -139,4 +139,26 @@ class GeometryTest {
         assertEquals(Point.ZERO, Point.ZERO.normalized())
         assertEquals(5f, Point(3f, 4f).length(), delta)
     }
+
+    @Test
+    fun `stroke ending near an earlier point snaps closed`() {
+        val stroke = listOf(Point(0f, 0f), Point(1f, 0f), Point(1f, 1f), Point(0f, 1f))
+        val loop = Geometry.closedLoop(stroke, Point(0.02f, 0.05f), snap = 0.1f, minPerimeter = 1f)
+        assertEquals(stroke + Point(0.02f, 0.05f), loop)
+        assertTrue(Geometry.containsPoint(loop!!, Point(0.5f, 0.5f)))
+    }
+
+    @Test
+    fun `snap needs enough perimeter and distance`() {
+        val stroke = listOf(Point(0f, 0f), Point(1f, 0f), Point(1f, 1f), Point(0f, 1f))
+        assertNull(Geometry.closedLoop(stroke, Point(0.02f, 0.05f), snap = 0.1f, minPerimeter = 10f))
+        assertNull(Geometry.closedLoop(stroke, Point(0.3f, 0.5f), snap = 0.1f, minPerimeter = 1f))
+        assertNull(Geometry.closedLoop(stroke, Point(0.02f, 0.05f)))
+    }
+
+    @Test
+    fun `path length sums the segments`() {
+        assertEquals(2f, Geometry.pathLength(listOf(Point(0f, 0f), Point(1f, 0f), Point(1f, 1f))), delta)
+        assertEquals(0f, Geometry.pathLength(listOf(Point(0f, 0f))), delta)
+    }
 }

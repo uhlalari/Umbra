@@ -26,4 +26,7 @@ object UmbraColors {
     val CrystalLime = Color(0xFFE9F7A6)
     val CrystalHeart = Color(0xFFFFFFE0)
     val Projectile = Color(0xFFBFE6FF)
+    val Phantom = Color(0xFFE2CCFF)
+    val UvGlow = Color(0x449B4DFF)
+    val UvTint = Color(0x338A2BE2)
 }

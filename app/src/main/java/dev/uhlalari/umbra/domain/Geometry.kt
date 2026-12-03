@@ -88,7 +88,7 @@ object Geometry {
         return velocity - n * (2f * velocity.dot(n))
     }
 
-    fun closedLoop(stroke: List<Point>, next: Point): List<Point>? {
+    fun closedLoop(stroke: List<Point>, next: Point, snap: Float = 0f, minPerimeter: Float = 0f): List<Point>? {
         if (stroke.size < 3) return null
         val newSegment = Segment(stroke.last(), next)
         for (i in 0 until stroke.size - 2) {
@@ -99,8 +99,18 @@ object Geometry {
             }
             if (loop.size >= 3) return loop
         }
+        if (snap <= 0f) return null
+        var remaining = pathLength(stroke) + stroke.last().distanceTo(next)
+        for (i in 0 until stroke.size - 2) {
+            if (remaining < minPerimeter) return null
+            if (stroke[i].distanceTo(next) <= snap) return stroke.subList(i, stroke.size) + next
+            remaining -= stroke[i].distanceTo(stroke[i + 1])
+        }
         return null
     }
+
+    fun pathLength(points: List<Point>): Float =
+        points.zipWithNext().sumOf { (a, b) -> a.distanceTo(b).toDouble() }.toFloat()
 
     fun angleDistance(a: Float, b: Float): Float {
         val twoPi = (2 * Math.PI).toFloat()

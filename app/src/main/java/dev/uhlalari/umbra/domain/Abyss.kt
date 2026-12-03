@@ -13,11 +13,13 @@ enum class EnemyKind(
     val coreDamage: Float,
     val health: Int,
     val cuttable: Boolean,
+    val phantom: Boolean = false,
 ) {
     CRAWLER(radius = 0.028f, speed = 0.20f, coreDamage = 0.10f, health = 1, cuttable = true),
     ARMORED(radius = 0.045f, speed = 0.075f, coreDamage = 0.25f, health = 1, cuttable = false),
     SHOOTER(radius = 0.036f, speed = 0.11f, coreDamage = 0.15f, health = 1, cuttable = true),
     CRYSTAL(radius = 0.050f, speed = 0.06f, coreDamage = 0.30f, health = 3, cuttable = true),
+    PHANTOM(radius = 0.030f, speed = 0.14f, coreDamage = 0.12f, health = 1, cuttable = true, phantom = true),
 }
 
 data class Enemy(
@@ -40,9 +42,9 @@ data class Projectile(
 
 data class Filament(val segment: Segment, val bornAtMs: Long)
 
-enum class BurstKind { CUT, CAGE, OVERLOAD, CORE }
+enum class BurstKind { CUT, CAGE, OVERLOAD, CORE, PORTAL }
 
-data class Burst(val center: Point, val bornAtMs: Long, val kind: BurstKind, val seed: Int)
+data class Burst(val center: Point, val bornAtMs: Long, val kind: BurstKind, val seed: Int, val value: Int = 0)
 
 data class Core(val center: Point, val integrity: Float = 1f) {
     val radius: Float get() = AbyssRules.CORE_RADIUS
@@ -64,6 +66,7 @@ data class AbyssWorld(
     val bursts: List<Burst> = emptyList(),
     val stroke: List<Point> = emptyList(),
     val drawing: Boolean = false,
+    val uvActive: Boolean = false,
     val energy: Float = 1f,
     val wave: WaveState = WaveState(),
     val elapsedMs: Long = 0L,

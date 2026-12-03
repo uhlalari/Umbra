@@ -38,6 +38,15 @@ object EnemyShapes {
         Point(center.x - radius * 0.8f, center.y - radius * 0.35f),
     )
 
+    fun wisp(center: Point, radius: Float, heading: Float): List<Point> = listOf(
+        polar(center, radius * 1.2f, heading),
+        polar(center, radius * 0.7f, heading + 1.3f),
+        polar(center, radius * 1.1f, heading + 2.6f),
+        polar(center, radius * 0.5f, heading + PI.toFloat()),
+        polar(center, radius * 1.1f, heading - 2.6f),
+        polar(center, radius * 0.7f, heading - 1.3f),
+    )
+
     fun regular(center: Point, radius: Float, sides: Int, rotation: Float = 0f): List<Point> =
         (0 until sides).map { polar(center, radius, rotation + it * TAU / sides) }
 

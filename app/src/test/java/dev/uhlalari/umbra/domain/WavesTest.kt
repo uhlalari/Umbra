@@ -55,4 +55,25 @@ class WavesTest {
         assertEquals(4, a.number)
         assertEquals(Waves.composition(4).sorted(), a.pending.sorted())
     }
+
+    @Test
+    fun `spawns come out of the four corners`() {
+        val arena = Arena(1f, 2f)
+        val random = Random(11)
+        val corners = listOf(Point(0f, 0f), Point(1f, 0f), Point(1f, 2f), Point(0f, 2f))
+        val used = mutableSetOf<Point>()
+        repeat(400) {
+            val point = Waves.spawnPoint(arena, random)
+            val corner = corners.minBy { it.distanceTo(point) }
+            assertTrue("$point", corner.distanceTo(point) <= Waves.CORNER_SPREAD + 1e-4f)
+            used += corner
+        }
+        assertEquals(4, used.size)
+    }
+
+    @Test
+    fun `phantoms join from the third wave`() {
+        assertTrue(EnemyKind.PHANTOM !in Waves.composition(2))
+        assertTrue(EnemyKind.PHANTOM in Waves.composition(3))
+    }
 }

@@ -15,10 +15,13 @@ object AbyssRules {
     const val THREAT_RANGE = 0.7f
 
     const val FILAMENT_LIFETIME_MS = 2_000L
-    const val FILAMENT_COST_PER_UNIT = 0.6f
+    const val FILAMENT_COST_PER_UNIT = 0.35f
     const val MIN_STROKE_STEP = 0.006f
     const val ENERGY_RECHARGE_PER_SECOND = 0.18f
     const val CAGE_MIN_AREA = 0.002f
+    const val CAGE_SNAP = 0.07f
+    const val CAGE_MIN_PERIMETER = 0.35f
+    const val UV_DRAIN_PER_SECOND = 0.3f
     const val CAGE_KILL_REFUND = 0.05f
 
     const val OVERLOAD_COST = 0.25f
@@ -36,6 +39,7 @@ object AbyssRules {
     const val HIT_SHIELD_MS = 400L
 
     const val BURST_LIFETIME_MS = 600L
+    const val PORTAL_LIFETIME_MS = 900L
     const val FIRST_WAVE_DELAY_MS = 1_200L
 
     fun newWorld(arena: Arena): AbyssWorld = AbyssWorld(arena)
@@ -48,10 +52,21 @@ object AbyssRules {
     fun heartbeatIntervalMs(threat: Float): Long =
         (700L - (threat.coerceIn(0f, 1f) * 450f).toLong()).coerceAtLeast(220L)
 
-    fun isRevealed(world: AbyssWorld, point: Point, lantern: Point?): Boolean =
-        (lantern != null && lantern.distanceTo(point) <= LANTERN_RADIUS) ||
+    fun isRevealed(world: AbyssWorld, point: Point, lantern: Point?, phantom: Boolean = false): Boolean = when {
+        phantom || world.uvActive -> world.uvActive
+        else -> (lantern != null && lantern.distanceTo(point) <= LANTERN_RADIUS) ||
             world.core.center.distanceTo(point) <= CORE_GLOW_RADIUS ||
             world.filaments.any { Geometry.distanceToSegment(point, it.segment) <= FILAMENT_GLOW_RADIUS }
+    }
+
+    fun canBeCut(world: AbyssWorld, enemy: Enemy): Boolean =
+        enemy.kind.cuttable && enemy.shieldedMs == 0L && (!enemy.kind.phantom || world.uvActive)
+
+    fun setUv(world: AbyssWorld, on: Boolean): AbyssWorld =
+        world.copy(uvActive = on && !world.over && world.energy > 0f)
+
+    fun burstLifetimeMs(kind: BurstKind): Long =
+        if (kind == BurstKind.PORTAL) PORTAL_LIFETIME_MS else BURST_LIFETIME_MS
 
     fun shieldAngle(core: Point, hover: Point, tiltX: Float, tiltY: Float): Float {
         val direction = Geometry.tiltDirection(tiltX, tiltY) ?: (hover - core).normalized()
@@ -81,7 +96,7 @@ object AbyssRules {
         )
         next = cutAlong(next, listOf(segment), events)
 
-        val loop = Geometry.closedLoop(world.stroke, point)
+        val loop = Geometry.closedLoop(world.stroke, point, CAGE_SNAP, CAGE_MIN_PERIMETER)
         next = if (loop != null && Geometry.area(loop) >= CAGE_MIN_AREA) {
             closeCage(next, loop, events).copy(stroke = listOf(point))
         } else {
@@ -94,7 +109,7 @@ object AbyssRules {
         if (world.over || world.filaments.isEmpty() || world.energy < OVERLOAD_COST) return Outcome(world)
         val segments = world.filaments.map { it.segment }
         val (hit, spared) = world.enemies.partition { enemy ->
-            enemy.kind.cuttable && segments.any {
+            canBeCut(world, enemy.copy(shieldedMs = 0L)) && segments.any {
                 Geometry.distanceToSegment(enemy.position, it) <= OVERLOAD_RADIUS + enemy.kind.radius
             }
         }
@@ -126,11 +141,18 @@ object AbyssRules {
         next = strikeCore(next, events)
         next = next.copy(
             filaments = next.filaments.filter { next.elapsedMs - it.bornAtMs < FILAMENT_LIFETIME_MS },
-            bursts = next.bursts.filter { next.elapsedMs - it.bornAtMs < BURST_LIFETIME_MS },
-            energy = if (next.drawing) next.energy else rechargeEnergy(next.energy, dtMs),
+            bursts = next.bursts.filter { next.elapsedMs - it.bornAtMs < burstLifetimeMs(it.kind) },
         )
+        next = when {
+            next.uvActive -> {
+                val energy = (next.energy - UV_DRAIN_PER_SECOND * dtMs / 1_000f).coerceAtLeast(0f)
+                next.copy(energy = energy, uvActive = energy > 0f)
+            }
+            next.drawing -> next
+            else -> next.copy(energy = rechargeEnergy(next.energy, dtMs))
+        }
         if (next.over) {
-            next = next.copy(drawing = false, stroke = emptyList())
+            next = next.copy(drawing = false, uvActive = false, stroke = emptyList())
             events += AbyssEvent.GameOver
         }
         return Outcome(next, events)
@@ -159,8 +181,10 @@ object AbyssRules {
             position = Waves.spawnPoint(world.arena, random),
             speed = kind.speed * Waves.speedMultiplier(wave.number),
         )
+        val portal = Burst(enemy.position, world.elapsedMs, BurstKind.PORTAL, enemy.id.toInt())
         return world.copy(
             enemies = world.enemies + enemy,
+            bursts = world.bursts + portal,
             nextId = world.nextId + 1,
             wave = wave.copy(
                 pending = rest,
@@ -236,7 +260,8 @@ object AbyssRules {
                 !moved.reflected && segments.any { Geometry.segmentHitsCircle(it, moved.position, PROJECTILE_RADIUS) } -> null
                 moved.reflected -> {
                     val target = enemies.firstOrNull {
-                        it.position.distanceTo(moved.position) <= it.kind.radius + PROJECTILE_RADIUS
+                        (!it.kind.phantom || world.uvActive) &&
+                            it.position.distanceTo(moved.position) <= it.kind.radius + PROJECTILE_RADIUS
                     }
                     if (target == null) {
                         moved
@@ -273,7 +298,7 @@ object AbyssRules {
         val bursts = mutableListOf<Burst>()
         var kills = 0
         val enemies = world.enemies.mapNotNull { enemy ->
-            val touched = enemy.kind.cuttable && enemy.shieldedMs == 0L &&
+            val touched = canBeCut(world, enemy) &&
                 segments.any { Geometry.segmentHitsCircle(it, enemy.position, enemy.kind.radius) }
             if (!touched) return@mapNotNull enemy
             val health = enemy.health - 1
@@ -294,7 +319,7 @@ object AbyssRules {
         val center = Point(loop.map { it.x }.average().toFloat(), loop.map { it.y }.average().toFloat())
         events += AbyssEvent.CageClosed(caught.size, center)
         val bursts = caught.map { Burst(it.position, world.elapsedMs, BurstKind.CUT, it.id.toInt()) } +
-            Burst(center, world.elapsedMs, BurstKind.CAGE, seedFor(world, caught.size))
+            Burst(center, world.elapsedMs, BurstKind.CAGE, seedFor(world, caught.size), value = caught.size)
         return world.copy(
             enemies = free,
             projectiles = world.projectiles.filterNot { Geometry.containsPoint(loop, it.position) },
