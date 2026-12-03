@@ -1,10 +1,11 @@
 package dev.uhlalari.umbra.presentation.game
 
 sealed interface GameEvent {
-    data object ArtifactCollected : GameEvent
-    data object BatteryDepleted : GameEvent
-    data object BatteryRecovered : GameEvent
-    data object FocusChanged : GameEvent
-    data object UvToggled : GameEvent
-    data object Victory : GameEvent
+    data object CoreHit : GameEvent
+    data object Cut : GameEvent
+    data object Overload : GameEvent
+    data object Reflected : GameEvent
+    data class CageClosed(val kills: Int) : GameEvent
+    data class GameOver(val newRecord: Boolean) : GameEvent
+    data class WaveStarted(val number: Int) : GameEvent
 }

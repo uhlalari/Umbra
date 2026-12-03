@@ -2,7 +2,6 @@ package dev.uhlalari.umbra
 
 import android.content.Context
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -22,7 +21,7 @@ import dev.uhlalari.umbra.core.hardware.StylusPoseTracker
 import dev.uhlalari.umbra.core.security.IntegrityGuard
 import dev.uhlalari.umbra.core.security.IntegrityPolicy
 import dev.uhlalari.umbra.core.security.KeystorePayloadCipher
-import dev.uhlalari.umbra.data.EncryptedProgressStore
+import dev.uhlalari.umbra.data.EncryptedRecordsStore
 import dev.uhlalari.umbra.presentation.BlockedScreen
 import dev.uhlalari.umbra.presentation.game.GameScreen
 import dev.uhlalari.umbra.presentation.game.GameViewModel
@@ -32,7 +31,7 @@ import java.io.File
 class MainActivity : ComponentActivity() {
 
     private val viewModel: GameViewModel by viewModels { gameViewModelFactory(applicationContext) }
-    private val sound = SoundEngine()
+    private val sound = SoundEngine(lifecycleScope)
     private val music = AmbientMusic(lifecycleScope)
     private val pose = StylusPoseTracker()
 
@@ -82,9 +81,8 @@ class MainActivity : ComponentActivity() {
         fun gameViewModelFactory(context: Context) = viewModelFactory {
             initializer {
                 GameViewModel(
-                    store = EncryptedProgressStore(File(context.filesDir, "umbra.progress"), KeystorePayloadCipher()),
+                    store = EncryptedRecordsStore(File(context.filesDir, "umbra.progress"), KeystorePayloadCipher()),
                     ioDispatcher = Dispatchers.IO,
-                    clock = SystemClock::elapsedRealtime,
                 )
             }
         }

@@ -1,13 +1,11 @@
 package dev.uhlalari.umbra.presentation.game
 
-import dev.uhlalari.umbra.domain.ArtifactKind
-import dev.uhlalari.umbra.domain.GardenLevel
-import dev.uhlalari.umbra.domain.GardenRules
+import dev.uhlalari.umbra.domain.AbyssRules
+import dev.uhlalari.umbra.domain.Enemy
+import dev.uhlalari.umbra.domain.EnemyKind
 import dev.uhlalari.umbra.domain.Point
-import dev.uhlalari.umbra.domain.Progress
-import dev.uhlalari.umbra.domain.ProgressStore
-import dev.uhlalari.umbra.domain.Viewport
-import dev.uhlalari.umbra.domain.Visibility
+import dev.uhlalari.umbra.domain.Records
+import dev.uhlalari.umbra.domain.RecordsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.toList
@@ -18,24 +16,26 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlin.random.Random
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GameViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
-    private val viewport = Viewport(1000f, 2000f)
     private val store = FakeStore()
-    private var now = 10_000L
+    private val width = 1000f
+    private val height = 2000f
 
     @Before
     fun setUp() = Dispatchers.setMain(dispatcher)
@@ -43,10 +43,10 @@ class GameViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.viewModel(saved: Progress = Progress()): GameViewModel {
+    private fun TestScope.viewModel(saved: Records = Records()): GameViewModel {
         store.saved = saved
-        return GameViewModel(store, dispatcher, clock = { now }).also {
-            it.onIntent(GameIntent.ViewportChanged(viewport.width, viewport.height))
+        return GameViewModel(store, dispatcher, Random(3)).also {
+            it.onIntent(GameIntent.ViewportChanged(width, height))
             advanceUntilIdle()
         }
     }
@@ -57,172 +57,224 @@ class GameViewModelTest {
         return events
     }
 
-    private fun artifactPx(kind: ArtifactKind) =
-        viewport.toPx(GardenLevel.artifacts().first { it.kind == kind }.position)
+    private fun GameViewModel.hover(x: Float, y: Float, time: Long = 1_000L, side: Boolean = false, tilt: Float = 0f, orientation: Float = 0f) =
+        onIntent(GameIntent.StylusHover(x, y, time, side, tilt, orientation))
 
+    private fun GameViewModel.down(x: Float, y: Float, time: Long = 1_050L) =
+        onIntent(GameIntent.StylusDown(x, y, time))
 
-    private fun GameViewModel.hover(point: Point, uv: Boolean = false, time: Long = 1_000L) =
-        onIntent(GameIntent.StylusHover(point.x, point.y, uv, time))
-
-    private fun GameViewModel.tap(point: Point, time: Long = 1_100L) =
-        onIntent(GameIntent.StylusTap(point.x, point.y, time))
-
-    private fun GameViewModel.clearLevel() {
-        state.value.artifacts.forEach { artifact ->
-            val point = viewport.toPx(artifact.position)
-            hover(point, uv = artifact.visibility == Visibility.UV)
-            tap(point)
-        }
+    private fun GameViewModel.start(x: Float = 100f, y: Float = 100f) {
+        hover(x, y)
+        down(x, y)
     }
 
-    private fun GameViewModel.collect(kind: ArtifactKind, uv: Boolean = false) {
-        hover(artifactPx(kind), uv)
-        tap(artifactPx(kind))
+    private fun GameViewModel.stop() = onIntent(GameIntent.Pause)
+
+    private fun GameViewModel.placeEnemies(vararg enemies: Enemy) {
+        val field = GameViewModel::class.java.getDeclaredField("_state").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(this) as kotlinx.coroutines.flow.MutableStateFlow<GameState>
+        flow.value = flow.value.copy(world = flow.value.world!!.copy(enemies = enemies.toList()))
     }
 
     @Test
-    fun `restores saved progress`() = runTest(dispatcher) {
-        val viewModel = viewModel(Progress(setOf(ArtifactKind.HAT), muted = true))
-        assertTrue(viewModel.state.value.isCollected(ArtifactKind.HAT))
+    fun `restores saved records`() = runTest(dispatcher) {
+        val records = Records(muted = true, bestSurvivalMs = 90_000, bestCageCombo = 4, bestWave = 6)
+        val viewModel = viewModel(records)
+        assertEquals(records, viewModel.state.value.records)
         assertTrue(viewModel.state.value.muted)
     }
 
     @Test
-    fun `hover focuses artifact`() = runTest(dispatcher) {
+    fun `viewport creates the arena in world units`() = runTest(dispatcher) {
+        val state = viewModel().state.value
+        assertEquals(1f, state.world!!.arena.width, 1e-4f)
+        assertEquals(2f, state.world!!.arena.height, 1e-4f)
+        assertEquals(Phase.READY, state.phase)
+    }
+
+    @Test
+    fun `invalid viewport is ignored`() = runTest(dispatcher) {
+        val viewModel = GameViewModel(store, dispatcher)
+        viewModel.onIntent(GameIntent.ViewportChanged(0f, 100f))
+        assertNull(viewModel.state.value.world)
+    }
+
+    @Test
+    fun `touch without hover is rejected`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.down(100f, 100f)
+        assertEquals(Phase.READY, viewModel.state.value.phase)
+        viewModel.hover(100f, 100f, time = 0L)
+        viewModel.down(100f, 100f, time = AbyssRules.HOVER_WINDOW_MS + 1)
+        assertEquals(Phase.READY, viewModel.state.value.phase)
+        viewModel.hover(100f, 100f, time = 1_000L)
+        viewModel.down(900f, 1_900f, time = 1_010L)
+        assertEquals(Phase.READY, viewModel.state.value.phase)
+    }
+
+    @Test
+    fun `first touch starts the run and the loop advances time`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.start()
+        assertEquals(Phase.PLAYING, viewModel.state.value.phase)
+        assertTrue(viewModel.state.value.drawing)
+        advanceTimeBy(AbyssRules.TICK_MS * 10 + 1)
+        assertEquals(AbyssRules.TICK_MS * 10, viewModel.state.value.world!!.elapsedMs)
+        viewModel.stop()
+    }
+
+    @Test
+    fun `dragging draws filaments and cuts enemies`() = runTest(dispatcher) {
         val viewModel = viewModel()
         val events = events(viewModel)
-        viewModel.hover(artifactPx(ArtifactKind.HAT))
-        assertEquals(ArtifactKind.HAT, viewModel.state.value.focused)
-        assertEquals(listOf(GameEvent.FocusChanged), events)
+        viewModel.start(300f, 500f)
+        viewModel.placeEnemies(Enemy(1, EnemyKind.CRAWLER, Point(0.5f, 0.5f)))
+        viewModel.onIntent(GameIntent.StylusDrag(700f, 500f))
+        val world = viewModel.state.value.world!!
+        assertEquals(1, world.filaments.size)
+        assertTrue(world.enemies.isEmpty())
+        assertEquals(listOf<GameEvent>(GameEvent.Cut), events)
+        assertEquals(Point(0.7f, 0.5f), viewModel.state.value.pen)
+        viewModel.stop()
     }
 
     @Test
-    fun `hover without viewport is ignored`() = runTest(dispatcher) {
-        val viewModel = GameViewModel(store, dispatcher, clock = { now })
-        viewModel.hover(Point(10f, 10f))
-        assertNull(viewModel.state.value.stylus)
-    }
-
-    @Test
-    fun `tap needs recent hover`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.tap(artifactPx(ArtifactKind.HAT))
-        assertFalse(viewModel.state.value.isCollected(ArtifactKind.HAT))
-
-        viewModel.hover(artifactPx(ArtifactKind.HAT), time = 0L)
-        viewModel.tap(artifactPx(ArtifactKind.HAT), time = GardenRules.HOVER_WINDOW_MS + 1)
-        assertFalse(viewModel.state.value.isCollected(ArtifactKind.HAT))
-    }
-
-    @Test
-    fun `tap far from hover point is ignored`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.hover(Point(0f, 0f))
-        viewModel.tap(artifactPx(ArtifactKind.HAT))
-        assertFalse(viewModel.state.value.isCollected(ArtifactKind.HAT))
-    }
-
-    @Test
-    fun `tap after hover collects and persists`() = runTest(dispatcher) {
+    fun `closing a loop emits cage with kills`() = runTest(dispatcher) {
         val viewModel = viewModel()
         val events = events(viewModel)
-        viewModel.collect(ArtifactKind.HAT)
+        viewModel.start(300f, 100f)
+        viewModel.placeEnemies(Enemy(1, EnemyKind.ARMORED, Point(0.5f, 0.3f)))
+        listOf(700f to 100f, 700f to 500f, 380f to 500f, 380f to 50f).forEach { (x, y) ->
+            viewModel.onIntent(GameIntent.StylusDrag(x, y))
+        }
+        assertTrue(GameEvent.CageClosed(1) in events)
+        assertEquals(1, viewModel.state.value.world!!.bestCombo)
+        viewModel.stop()
+    }
+
+    @Test
+    fun `lifting the pen ends the stroke`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.start()
+        viewModel.onIntent(GameIntent.StylusUp)
+        assertFalse(viewModel.state.value.drawing)
+        viewModel.onIntent(GameIntent.StylusDrag(500f, 500f))
+        assertTrue(viewModel.state.value.world!!.filaments.isEmpty())
+        viewModel.stop()
+    }
+
+    @Test
+    fun `side button press triggers overload once`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        val events = events(viewModel)
+        viewModel.start(200f, 500f)
+        viewModel.onIntent(GameIntent.StylusDrag(800f, 500f))
+        viewModel.onIntent(GameIntent.StylusUp)
+        viewModel.hover(500f, 800f, side = true)
+        viewModel.hover(500f, 810f, side = true)
+        assertEquals(1, events.count { it == GameEvent.Overload })
+        assertTrue(viewModel.state.value.world!!.filaments.isEmpty())
+        viewModel.stop()
+    }
+
+    @Test
+    fun `hover during play raises the shield toward the pen`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.start()
+        viewModel.onIntent(GameIntent.StylusUp)
+        viewModel.hover(500f, 500f)
+        val shield = viewModel.state.value.shieldAngle
+        assertNotNull(shield)
+        assertEquals((-Math.PI / 2).toFloat(), shield!!, 1e-3f)
+        viewModel.hover(500f, 500f, tilt = 0.8f, orientation = (Math.PI / 2).toFloat())
+        assertEquals(0f, viewModel.state.value.shieldAngle!!, 1e-3f)
+        viewModel.onIntent(GameIntent.StylusExit)
+        assertNull(viewModel.state.value.shieldAngle)
+        assertNull(viewModel.state.value.hover)
+        viewModel.stop()
+    }
+
+    @Test
+    fun `no shield before the run starts`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.hover(500f, 500f)
+        assertNull(viewModel.state.value.shieldAngle)
+        assertEquals(Point(0.5f, 0.5f), viewModel.state.value.hover)
+    }
+
+    @Test
+    fun `core falling ends the run and saves records`() = runTest(dispatcher) {
+        val viewModel = viewModel(Records(bestSurvivalMs = 1L))
+        val events = events(viewModel)
+        viewModel.start()
+        viewModel.onIntent(GameIntent.StylusUp)
+        val core = viewModel.state.value.world!!.core.center
+        viewModel.placeEnemies(
+            Enemy(1, EnemyKind.CRYSTAL, core),
+            Enemy(2, EnemyKind.CRYSTAL, core),
+            Enemy(3, EnemyKind.CRYSTAL, core),
+            Enemy(4, EnemyKind.CRYSTAL, core),
+        )
+        advanceTimeBy(AbyssRules.TICK_MS + 1)
+        runCurrent()
+        val state = viewModel.state.value
+        assertEquals(Phase.OVER, state.phase)
+        assertNotNull(state.result)
+        assertTrue(state.result!!.newRecord)
+        assertTrue(GameEvent.GameOver(true) in events)
+        assertTrue(GameEvent.CoreHit in events)
         advanceUntilIdle()
-        assertTrue(viewModel.state.value.isCollected(ArtifactKind.HAT))
-        assertTrue(GameEvent.ArtifactCollected in events)
-        assertEquals(setOf(ArtifactKind.HAT), store.saved.collected)
+        assertEquals(AbyssRules.TICK_MS, store.saved.bestSurvivalMs)
     }
 
     @Test
-    fun `uv artifact needs side button`() = runTest(dispatcher) {
+    fun `game over ignores touches until restart`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.start()
+        viewModel.onIntent(GameIntent.StylusUp)
+        val core = viewModel.state.value.world!!.core.center
+        viewModel.placeEnemies(*Array(4) { Enemy(it.toLong(), EnemyKind.CRYSTAL, core) })
+        advanceTimeBy(AbyssRules.TICK_MS + 1)
+        viewModel.start()
+        assertFalse(viewModel.state.value.drawing)
+
+        viewModel.onIntent(GameIntent.Restart)
+        val state = viewModel.state.value
+        assertEquals(Phase.READY, state.phase)
+        assertNull(state.result)
+        assertEquals(0L, state.world!!.elapsedMs)
+        assertEquals(1f, state.world!!.core.integrity, 0f)
+    }
+
+    @Test
+    fun `pause freezes the loop and resume continues`() = runTest(dispatcher) {
+        val viewModel = viewModel()
+        viewModel.start()
+        advanceTimeBy(AbyssRules.TICK_MS * 3 + 1)
+        viewModel.onIntent(GameIntent.Pause)
+        val frozen = viewModel.state.value.world!!.elapsedMs
+        assertFalse(viewModel.state.value.drawing)
+        advanceTimeBy(1_000L)
+        assertEquals(frozen, viewModel.state.value.world!!.elapsedMs)
+        viewModel.start()
+        assertFalse("touch ignored while paused", viewModel.state.value.drawing)
+        viewModel.onIntent(GameIntent.Resume)
+        advanceTimeBy(AbyssRules.TICK_MS * 2 + 1)
+        assertEquals(frozen + AbyssRules.TICK_MS * 2, viewModel.state.value.world!!.elapsedMs)
+        viewModel.stop()
+    }
+
+    @Test
+    fun `first wave starts after the opening delay`() = runTest(dispatcher) {
         val viewModel = viewModel()
         val events = events(viewModel)
-        viewModel.collect(ArtifactKind.MUSHROOM, uv = false)
-        assertFalse(viewModel.state.value.isCollected(ArtifactKind.MUSHROOM))
-
-        viewModel.collect(ArtifactKind.MUSHROOM, uv = true)
-        assertTrue(viewModel.state.value.isCollected(ArtifactKind.MUSHROOM))
-        assertTrue(GameEvent.UvToggled in events)
-    }
-
-    @Test
-    fun `uv survives stylus exit before tap`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.hover(artifactPx(ArtifactKind.SCROLL), uv = true)
-        viewModel.onIntent(GameIntent.StylusExit)
-        viewModel.tap(artifactPx(ArtifactKind.SCROLL))
-        assertTrue(viewModel.state.value.isCollected(ArtifactKind.SCROLL))
-    }
-
-    @Test
-    fun `collecting everything wins`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        val events = events(viewModel)
-        viewModel.collect(ArtifactKind.KEY)
-        assertFalse(viewModel.state.value.completed)
-        viewModel.clearLevel()
-        advanceUntilIdle()
-        assertTrue(viewModel.state.value.completed)
-        assertTrue(GameEvent.Victory in events)
-        assertEquals(emptySet<ArtifactKind>(), store.saved.collected)
-    }
-
-    @Test
-    fun `completed game ignores input`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.clearLevel()
-        viewModel.onIntent(GameIntent.StylusExit)
-        viewModel.hover(artifactPx(ArtifactKind.HAT))
-        assertNull(viewModel.state.value.stylus)
-    }
-
-    @Test
-    fun `uv hint shows until button is used`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.hover(artifactPx(ArtifactKind.MUSHROOM))
-        assertTrue(viewModel.state.value.uvHintVisible)
-        viewModel.hover(artifactPx(ArtifactKind.MUSHROOM), uv = true)
-        assertFalse(viewModel.state.value.uvHintVisible)
-        viewModel.hover(artifactPx(ArtifactKind.SCROLL))
-        assertFalse(viewModel.state.value.uvHintVisible)
-    }
-
-    @Test
-    fun `uv hint hides far from uv artifacts`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.hover(Point(10f, 10f))
-        assertFalse(viewModel.state.value.uvHintVisible)
-    }
-
-    @Test
-    fun `gnome stays put and can be found`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        val wise = artifactPx(ArtifactKind.GNOME_WISE)
-        viewModel.hover(wise)
-        assertEquals(1f, viewModel.state.value.gnomeProximity, 0.001f)
-        assertEquals(ArtifactKind.GNOME_WISE, viewModel.state.value.focused)
-        viewModel.tap(wise)
-        assertTrue(viewModel.state.value.isCollected(ArtifactKind.GNOME_WISE))
-        assertEquals(GardenLevel.artifacts(0).first { it.kind == ArtifactKind.GNOME_WISE }.position,
-            viewModel.state.value.artifacts.first { it.kind == ArtifactKind.GNOME_WISE }.position)
-    }
-
-    @Test
-    fun `finding gnome updates heartbeat`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.collect(ArtifactKind.GNOME_CYBER)
-        assertTrue(viewModel.state.value.gnomeProximity < 1f)
-    }
-
-    @Test
-    fun `hover keeps stylus pose`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.onIntent(GameIntent.StylusHover(10f, 10f, false, 1_000L, tilt = 0.5f, orientation = 1f))
-        assertEquals(0.5f, viewModel.state.value.tilt, 0.001f)
-        assertEquals(1f, viewModel.state.value.orientation, 0.001f)
-        viewModel.onIntent(GameIntent.StylusExit)
-        assertEquals(0f, viewModel.state.value.tilt, 0.001f)
-        assertEquals(0f, viewModel.state.value.orientation, 0.001f)
+        viewModel.start()
+        advanceTimeBy(AbyssRules.FIRST_WAVE_DELAY_MS + AbyssRules.TICK_MS * 2)
+        assertTrue(GameEvent.WaveStarted(1) in events)
+        assertEquals(1, viewModel.state.value.world!!.wave.number)
+        assertTrue(viewModel.state.value.threat >= 0f)
+        viewModel.stop()
     }
 
     @Test
@@ -235,136 +287,23 @@ class GameViewModelTest {
     }
 
     @Test
-    fun `exit turns light off`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.hover(artifactPx(ArtifactKind.HAT), uv = true)
-        viewModel.onIntent(GameIntent.StylusExit)
-        val state = viewModel.state.value
-        assertNull(state.stylus)
-        assertFalse(state.uvActive)
-        assertNull(state.focused)
-        assertEquals(0f, state.gnomeProximity, 0.001f)
-    }
-
-    @Test
-    fun `victory records time and moves save to next level`() = runTest(dispatcher) {
-        val viewModel = viewModel(Progress(bestTimes = mapOf(0 to 90_000L)))
-        val events = events(viewModel)
-        now += 42_000L
-        viewModel.clearLevel()
-        advanceUntilIdle()
-        assertEquals(LevelResult(timeMs = 42_000L, bestMs = 42_000L, newRecord = true), viewModel.state.value.result)
-        assertTrue(GameEvent.Victory in events)
-        assertEquals(Progress(level = 1, bestTimes = mapOf(0 to 42_000L)), store.saved)
-    }
-
-    @Test
-    fun `slower victory keeps previous record`() = runTest(dispatcher) {
-        val viewModel = viewModel(Progress(bestTimes = mapOf(0 to 30_000L)))
-        now += 50_000L
-        viewModel.clearLevel()
-        assertEquals(LevelResult(timeMs = 50_000L, bestMs = 30_000L, newRecord = false), viewModel.state.value.result)
-    }
-
-    @Test
-    fun `next level resets garden and keeps sound`() = runTest(dispatcher) {
-        val viewModel = viewModel(Progress(muted = true))
-        viewModel.clearLevel()
-        now = 99_000L
-        viewModel.onIntent(GameIntent.NextLevel)
-        advanceUntilIdle()
-        val state = viewModel.state.value
-        assertFalse(state.completed)
-        assertEquals(1, state.level)
-        assertEquals(GardenLevel.artifacts(1), state.artifacts)
-        assertEquals(99_000L, state.startedAtMillis)
-        assertTrue(state.muted)
-        assertEquals(viewport, state.viewport)
-        assertEquals(1, store.saved.level)
-    }
-
-    @Test
-    fun `next level after last wraps to first`() = runTest(dispatcher) {
-        val viewModel = viewModel(Progress(level = GardenLevel.count - 1))
-        assertTrue(viewModel.state.value.isLastLevel)
-        viewModel.clearLevel()
-        viewModel.onIntent(GameIntent.NextLevel)
-        assertEquals(0, viewModel.state.value.level)
-    }
-
-    @Test
-    fun `next level mid game restarts current level`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.collect(ArtifactKind.HAT)
-        viewModel.onIntent(GameIntent.NextLevel)
-        assertEquals(0, viewModel.state.value.level)
-        assertFalse(viewModel.state.value.isCollected(ArtifactKind.HAT))
-    }
-
-    @Test
-    fun `restores saved level`() = runTest(dispatcher) {
-        val viewModel = viewModel(Progress(level = 1, collected = setOf(ArtifactKind.HAT)))
-        assertEquals(1, viewModel.state.value.level)
-        assertTrue(viewModel.state.value.isCollected(ArtifactKind.HAT))
-    }
-
-    @Test
-    fun `battery drains while lit and depletes`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        val events = events(viewModel)
-        viewModel.hover(Point(10f, 1990f))
-        advanceTimeBy(10_000L)
-        assertTrue(viewModel.state.value.battery < 1f)
-        advanceUntilIdle()
-        assertEquals(0f, viewModel.state.value.battery)
-        assertTrue(viewModel.state.value.depleted)
-        assertFalse(viewModel.state.value.lightOn)
-        assertTrue(GameEvent.BatteryDepleted in events)
-    }
-
-    @Test
-    fun `depleted light cannot collect`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        viewModel.hover(Point(10f, 1990f))
-        advanceUntilIdle()
-        viewModel.collect(ArtifactKind.HAT)
-        assertFalse(viewModel.state.value.isCollected(ArtifactKind.HAT))
-        assertNull(viewModel.state.value.focused)
-    }
-
-    @Test
-    fun `battery recharges away from screen`() = runTest(dispatcher) {
-        val viewModel = viewModel()
-        val events = events(viewModel)
-        viewModel.hover(Point(10f, 1990f))
-        advanceUntilIdle()
-        viewModel.onIntent(GameIntent.StylusExit)
-        advanceTimeBy(1_000L)
-        assertTrue(viewModel.state.value.depleted)
-        advanceUntilIdle()
-        assertEquals(1f, viewModel.state.value.battery)
-        assertFalse(viewModel.state.value.depleted)
-        assertTrue(GameEvent.BatteryRecovered in events)
-    }
-
-    @Test
-    fun `failed save does not crash`() = runTest(dispatcher) {
-        val viewModel = viewModel()
+    fun `store failures do not crash`() = runTest(dispatcher) {
         store.failOnSave = true
-        viewModel.collect(ArtifactKind.HAT)
+        val viewModel = viewModel()
+        viewModel.onIntent(GameIntent.ToggleSound)
         advanceUntilIdle()
-        assertTrue(viewModel.state.value.isCollected(ArtifactKind.HAT))
+        assertTrue(viewModel.state.value.muted)
     }
 
-    private class FakeStore : ProgressStore {
-        var saved = Progress()
+    private class FakeStore : RecordsStore {
+        var saved = Records()
         var failOnSave = false
 
-        override fun load() = saved
+        override fun load(): Records = saved
 
-        override fun save(progress: Progress) {
-            check(!failOnSave) { "disk full" }
-            saved = progress
+        override fun save(records: Records) {
+            if (failOnSave) error("disk full")
+            saved = records
         }
     }
 }

@@ -1,11 +1,8 @@
 package dev.uhlalari.umbra.presentation.game
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,14 +10,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -29,7 +22,7 @@ import dev.uhlalari.umbra.core.audio.AmbientMusic
 import dev.uhlalari.umbra.core.audio.SoundEngine
 import dev.uhlalari.umbra.core.hardware.Haptics
 import dev.uhlalari.umbra.core.hardware.StylusPoseTracker
-import dev.uhlalari.umbra.domain.GardenRules
+import dev.uhlalari.umbra.domain.AbyssRules
 import dev.uhlalari.umbra.presentation.UmbraColors
 import kotlinx.coroutines.delay
 
@@ -48,16 +41,21 @@ fun GameScreen(
         if (state.muted) music.pause() else music.play()
         onStopOrDispose { music.pause() }
     }
+    LifecycleStartEffect(viewModel) {
+        viewModel.onIntent(GameIntent.Resume)
+        onStopOrDispose { viewModel.onIntent(GameIntent.Pause) }
+    }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event -> playFeedback(event, haptics, sound, muted) }
     }
     HeartbeatEffect(
-        active = state.stylus != null && !state.completed,
-        proximity = state.gnomeProximity,
+        active = state.playing,
+        threat = state.threat,
         muted = state.muted,
         haptics = haptics,
         sound = sound,
     )
+    DragEffect(active = state.playing && state.drawing, haptics = haptics)
     GameContent(state = state, pose = pose, onIntent = viewModel::onIntent)
 }
 
@@ -68,52 +66,26 @@ private fun GameContent(state: GameState, pose: StylusPoseTracker, onIntent: (Ga
             .fillMaxSize()
             .background(UmbraColors.Void),
     ) {
-        Image(
-            painter = painterResource(R.drawable.bg_garden),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        GardenLayer(state, Modifier.fillMaxSize())
-        DarknessLayer(state, Modifier.fillMaxSize())
+        AbyssCanvas(state, Modifier.fillMaxSize())
         Box(
             Modifier
                 .fillMaxSize()
                 .onSizeChanged { onIntent(GameIntent.ViewportChanged(it.width.toFloat(), it.height.toFloat())) }
                 .stylusInput(pose, onIntent),
         )
-        if (state.stylus == null && !state.completed) {
-            BasicText(
-                text = if (state.artifacts.none { it.collected }) {
-                    stringResource(R.string.hint_objective) + "\n" + stringResource(R.string.hint_approach)
-                } else {
-                    stringResource(R.string.hint_approach)
-                },
-                style = TextStyle(color = UmbraColors.Slate, fontSize = 14.sp, textAlign = TextAlign.Center),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 32.dp),
-            )
+        if (state.phase == Phase.READY) {
+            ReadyOverlay(state.records, Modifier.align(Alignment.Center))
         }
-        if (state.uvHintVisible) {
+        if (state.paused && state.phase == Phase.PLAYING) {
             BasicText(
-                text = stringResource(R.string.hint_uv),
-                style = TextStyle(color = UmbraColors.Violet, fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 96.dp),
+                text = stringResource(R.string.paused),
+                style = TextStyle(color = UmbraColors.Slate, fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                modifier = Modifier.align(Alignment.Center),
             )
         }
         Hud(state, onToggleSound = { onIntent(GameIntent.ToggleSound) }, modifier = Modifier.align(Alignment.TopCenter))
-        BottomBar(state, Modifier.align(Alignment.BottomCenter))
-        state.result?.let { result ->
-            VictoryOverlay(
-                result = result,
-                level = state.level,
-                isLastLevel = state.isLastLevel,
-                onNext = { onIntent(GameIntent.NextLevel) },
-            )
+        state.result?.takeIf { state.phase == Phase.OVER }?.let { result ->
+            GameOverOverlay(result = result, records = state.records, onRestart = { onIntent(GameIntent.Restart) })
         }
     }
 }
@@ -121,20 +93,20 @@ private fun GameContent(state: GameState, pose: StylusPoseTracker, onIntent: (Ga
 @Composable
 private fun HeartbeatEffect(
     active: Boolean,
-    proximity: Float,
+    threat: Float,
     muted: Boolean,
     haptics: Haptics,
     sound: SoundEngine,
 ) {
-    val currentProximity by rememberUpdatedState(proximity)
+    val currentThreat by rememberUpdatedState(threat)
     val currentMuted by rememberUpdatedState(muted)
     LaunchedEffect(active) {
         while (active) {
-            val level = currentProximity
-            if (level > GardenRules.HEARTBEAT_THRESHOLD) {
+            val level = currentThreat
+            if (level > AbyssRules.HEARTBEAT_THRESHOLD) {
                 haptics.heartbeat(level)
                 if (!currentMuted) sound.radarPing()
-                delay(GardenRules.heartbeatIntervalMs(level))
+                delay(AbyssRules.heartbeatIntervalMs(level))
             } else {
                 delay(IDLE_HEARTBEAT_MS)
             }
@@ -142,24 +114,40 @@ private fun HeartbeatEffect(
     }
 }
 
+@Composable
+private fun DragEffect(active: Boolean, haptics: Haptics) {
+    LaunchedEffect(active) {
+        while (active) {
+            haptics.drag()
+            delay(DRAG_PULSE_INTERVAL_MS)
+        }
+    }
+}
+
 private fun playFeedback(event: GameEvent, haptics: Haptics, sound: SoundEngine, muted: Boolean) {
     when (event) {
-        GameEvent.ArtifactCollected -> haptics.collected()
-        GameEvent.BatteryDepleted -> haptics.warning()
-        GameEvent.BatteryRecovered -> haptics.tick()
-        GameEvent.FocusChanged -> haptics.tick()
-        GameEvent.Victory -> haptics.collected()
-        GameEvent.UvToggled -> Unit
+        GameEvent.CoreHit -> haptics.warning()
+        GameEvent.Cut -> haptics.cut()
+        GameEvent.Overload -> haptics.explosion()
+        GameEvent.Reflected -> haptics.tick()
+        is GameEvent.CageClosed -> haptics.cage()
+        is GameEvent.GameOver -> haptics.explosion()
+        is GameEvent.WaveStarted -> haptics.tick()
     }
     if (muted) return
     when (event) {
-        GameEvent.ArtifactCollected -> sound.collected()
-        GameEvent.BatteryDepleted -> sound.drained()
-        GameEvent.BatteryRecovered -> sound.recovered()
-        GameEvent.FocusChanged -> Unit
-        GameEvent.UvToggled -> sound.uvToggle()
-        GameEvent.Victory -> sound.victory()
+        GameEvent.CoreHit -> sound.coreHit()
+        GameEvent.Cut -> sound.cut()
+        GameEvent.Overload -> sound.explosion()
+        GameEvent.Reflected -> sound.reflect()
+        is GameEvent.CageClosed -> {
+            sound.cage()
+            if (event.kills > 0) sound.explosion()
+        }
+        is GameEvent.GameOver -> sound.gameOver()
+        is GameEvent.WaveStarted -> sound.waveStarted()
     }
 }
 
 private const val IDLE_HEARTBEAT_MS = 200L
+private const val DRAG_PULSE_INTERVAL_MS = 60L

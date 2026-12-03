@@ -26,14 +26,28 @@ class Haptics(context: Context) {
         )
     }
 
+    fun drag() = vibrate(VibrationEffect.createOneShot(DRAG_PULSE_MS, DRAG_AMPLITUDE))
+
     fun tick() = vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
 
-    fun collected() = vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK))
+    fun cut() = vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK))
+
+    fun cage() = vibrate(
+        VibrationEffect.createWaveform(longArrayOf(0, 30, 40, 30, 40, 60), intArrayOf(0, 120, 0, 180, 0, 255), -1),
+    )
+
+    fun explosion() = vibrate(VibrationEffect.createOneShot(EXPLOSION_MS, 255))
 
     fun warning() = vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK))
 
     private fun vibrate(effect: VibrationEffect) {
         val target = vibrator?.takeIf { it.hasVibrator() } ?: return
         target.vibrate(effect)
+    }
+
+    private companion object {
+        const val DRAG_PULSE_MS = 12L
+        const val DRAG_AMPLITUDE = 40
+        const val EXPLOSION_MS = 180L
     }
 }

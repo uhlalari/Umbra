@@ -1,37 +1,42 @@
 package dev.uhlalari.umbra.presentation.game
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.uhlalari.umbra.R
 import dev.uhlalari.umbra.presentation.UmbraColors
 
 @Composable
 fun Hud(state: GameState, onToggleSound: () -> Unit, modifier: Modifier = Modifier) {
+    val world = state.world
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -42,22 +47,43 @@ fun Hud(state: GameState, onToggleSound: () -> Unit, modifier: Modifier = Modifi
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            state.artifacts.forEach { artifact ->
-                Image(
-                    painter = painterResource(artifact.kind.drawableRes),
-                    contentDescription = stringResource(artifact.kind.labelRes),
-                    modifier = Modifier.size(28.dp),
-                    alpha = if (artifact.collected) 1f else 0.3f,
-                    colorFilter = if (artifact.collected) {
-                        null
-                    } else {
-                        ColorFilter.tint(UmbraColors.Slate, BlendMode.SrcIn)
-                    },
-                )
-            }
+        Column {
+            BasicText(
+                text = formatElapsed(world?.elapsedMs ?: 0L),
+                style = TextStyle(color = UmbraColors.Cyan, fontSize = 22.sp, fontWeight = FontWeight.Bold),
+            )
+            BasicText(
+                text = stringResource(R.string.hud_wave, world?.wave?.number ?: 0),
+                style = TextStyle(color = UmbraColors.Slate, fontSize = 12.sp, fontWeight = FontWeight.Bold),
+            )
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(
+                text = stringResource(R.string.hud_core),
+                style = TextStyle(color = UmbraColors.Slate, fontSize = 10.sp),
+            )
+            IntegrityBar(world?.core?.integrity ?: 1f)
+            BasicText(
+                text = stringResource(R.string.hud_record, formatElapsed(state.records.bestSurvivalMs)),
+                style = TextStyle(color = UmbraColors.Slate, fontSize = 10.sp),
+            )
         }
         SoundToggle(muted = state.muted, onClick = onToggleSound)
+    }
+}
+
+@Composable
+private fun IntegrityBar(integrity: Float) {
+    val color = if (integrity < 0.3f) UmbraColors.Magenta else UmbraColors.Cyan
+    Canvas(
+        Modifier
+            .padding(vertical = 4.dp)
+            .width(120.dp)
+            .height(6.dp),
+    ) {
+        val radius = CornerRadius(size.height / 2, size.height / 2)
+        drawRoundRect(color.copy(alpha = 0.2f), cornerRadius = radius)
+        drawRoundRect(color, size = Size(size.width * integrity.coerceIn(0f, 1f), size.height), cornerRadius = radius)
     }
 }
 

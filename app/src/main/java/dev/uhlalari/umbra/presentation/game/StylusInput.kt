@@ -14,23 +14,29 @@ fun Modifier.stylusInput(pose: StylusPoseTracker, onIntent: (GameIntent) -> Unit
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull { it.type == PointerType.Stylus } ?: continue
             val sideButton = event.buttons.isPrimaryPressed || event.buttons.isSecondaryPressed
+            val x = change.position.x
+            val y = change.position.y
             when (event.type) {
-                PointerEventType.Enter, PointerEventType.Move -> if (!change.pressed) {
+                PointerEventType.Enter, PointerEventType.Move -> if (change.pressed) {
+                    onIntent(GameIntent.StylusDrag(x, y, sideButton))
+                    change.consume()
+                } else {
                     onIntent(
                         GameIntent.StylusHover(
-                            x = change.position.x,
-                            y = change.position.y,
-                            uvPressed = sideButton,
+                            x = x,
+                            y = y,
                             uptimeMillis = change.uptimeMillis,
+                            sideButton = sideButton,
                             tilt = pose.tilt,
                             orientation = pose.orientation,
                         ),
                     )
                 }
                 PointerEventType.Press -> {
-                    onIntent(GameIntent.StylusTap(change.position.x, change.position.y, change.uptimeMillis))
+                    onIntent(GameIntent.StylusDown(x, y, change.uptimeMillis, sideButton))
                     change.consume()
                 }
+                PointerEventType.Release -> onIntent(GameIntent.StylusUp)
                 PointerEventType.Exit -> onIntent(GameIntent.StylusExit)
             }
         }
