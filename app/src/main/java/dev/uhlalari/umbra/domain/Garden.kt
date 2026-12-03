@@ -1,11 +1,6 @@
 package dev.uhlalari.umbra.domain
 
-import kotlin.math.hypot
 import kotlin.math.min
-
-data class Point(val x: Float, val y: Float) {
-    fun distanceTo(other: Point): Float = hypot(x - other.x, y - other.y)
-}
 
 data class Viewport(val width: Float, val height: Float) {
     val unit: Float get() = min(width, height)
